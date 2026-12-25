@@ -33,6 +33,7 @@ The system supports:
 | Pytest | Automated testing |
 | HTTPX | HTTP requests and performance testing |
 | Uvicorn | Running the FastAPI application |
+| Alembic | Database schema migrations and version control |
 
 ## Project Structure
 
@@ -45,6 +46,7 @@ fpo-search-api/
 │   ├── database.py
 │   ├── models.py
 │   ├── schemas.py
+│   ├── auth.py
 │   ├── test_db.py
 │   ├── create_tables.py
 │   ├── generate_data.py
@@ -54,10 +56,19 @@ fpo-search-api/
 ├── tests/
 │   └── test_api.py
 │
+├── migrations/
+│   ├── env.py
+│   └── versions/
+│       └── 39878133b597_create_fpo_table_and_indexes.py
+│
 ├── data/
+│
+├── submission_evidence/
+│   └── index_performance.png
 │
 ├── .env
 ├── .gitignore
+├── alembic.ini
 ├── requirements.txt
 ├── performance_test.py
 └── README.md
@@ -296,16 +307,37 @@ DB_PORT=5432
 DB_NAME=fpo_search_db
 DB_USER=postgres
 DB_PASSWORD=YOUR_POSTGRES_PASSWORD
+API_KEY=YOUR_SECRET_API_KEY
 ```
+The API uses API-key authentication for protected endpoints.
+
+- The `/fpos/` endpoint requires an API key.
+- Pass the key through the `X-API-Key` request header.
+- The `/` and `/health` endpoints are publicly accessible.
+
+Generate your own secret API key and store it in `.env`. Never commit `.env` or expose your credentials on GitHub.
 
 Replace the password placeholder with your local PostgreSQL password.
 
 **Important:** Never commit `.env` or database credentials to GitHub.
 
-### 6. Create database tables
+### 6. Apply Database Migrations
+
+The project uses Alembic to manage database schema changes and maintain migration history.
+
+Run:
 
 ```bash
-.venv\Scripts\python.exe -m app.create_tables
+.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+This applies all available migrations and creates the required database tables and indexes.
+
+To check the current migration version:
+
+```bash
+.venv\Scripts\python.exe -m alembic current
+```
 ```
 
 ### 7. Generate synthetic FPO data
@@ -358,12 +390,15 @@ The test suite covers:
 
 ### Test Results
 
+
 **Latest test execution:**
 
 - Total tests: 11
 - Passed: 11
 - Failed: 0
-- Execution time: 1.16 seconds
+- Execution time: 1.17 seconds
+
+All 11 automated API tests passed, covering endpoint functionality, authentication, search, filtering, sorting, cursor pagination, and error handling.
 
 ## Performance Benchmarking
 
@@ -375,6 +410,30 @@ Run the benchmark while the API server is running:
 
 ```bash
 .venv\Scripts\python.exe performance_test.py
+### Database Index Performance (EXPLAIN ANALYZE)
+
+PostgreSQL query execution was analyzed using `EXPLAIN (ANALYZE, BUFFERS)`.
+
+Test query:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM fpos
+WHERE registration_number = 'FPO-SYN-021541';
+```
+
+Verified query plan:
+
+- Index used: `fpos_registration_number_key`
+- Scan type: Index Scan
+- Records returned: 1
+- Planning time: 2.288 ms
+- Execution time: **0.452 ms**
+
+The query successfully used the unique B-tree index on `registration_number`, demonstrating indexed retrieval well below the 100 ms target.
+
+The execution plan screenshot is available in `submission_evidence/index_performance.png`.
 ```
 
 ### Recorded Results
@@ -389,23 +448,37 @@ These measurements were recorded locally and include HTTP client and application
 
 ## Error Handling
 
-The API validates query parameters and returns appropriate HTTP error responses for invalid inputs.
+The API uses centralized exception handlers to return consistent JSON error responses.
 
-Examples include:
+Errors follow this structure:
 
-- Invalid sorting field.
-- Invalid sorting order.
-- Minimum member count greater than maximum member count.
-- Invalid pagination cursor.
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request validation failed",
+    "details": []
+  }
+}
+```
+
+The API handles:
+
+- Invalid query parameters.
+- Invalid sorting fields and sorting orders.
+- Invalid pagination cursors.
+- Missing or incorrect API keys.
+- Unexpected internal server errors.
+
+HTTP status codes are used to distinguish client errors from server errors.
 
 ## Future Improvements
 
-- Add authentication and authorization.
-- Introduce more advanced search options.
-- Add additional database query optimizations.
-- Implement monitoring and logging.
+- Add more advanced search options.
+- Introduce additional query optimizations for broader search workloads.
+- Add monitoring and structured logging.
 - Deploy the API to a cloud platform.
-- Add more comprehensive integration and load testing.
+- Expand integration and load testing.
 
 ## Conclusion
 

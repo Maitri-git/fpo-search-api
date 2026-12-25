@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import FPO
 from app.schemas import FPOListResponse
+from app.auth import verify_api_key
 
 router = APIRouter(prefix="/fpos", tags=["FPO Search"])
 
@@ -56,6 +57,7 @@ def decode_cursor(cursor, sort_by):
 
 @router.get("/", response_model=FPOListResponse)
 def search_fpos(
+    authenticated: bool = Depends(verify_api_key),
     q: str | None = None,
     state: str | None = None,
     district: str | None = None,

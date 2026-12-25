@@ -2,6 +2,7 @@
 import random
 from faker import Faker
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.database import engine
 from app.models import FPO
@@ -62,35 +63,46 @@ def main():
             select(func.count()).select_from(FPO)
         ).scalar_one()
 
+        max_number = connection.execute(
+            select(func.max(FPO.id))
+        ).scalar_one()
+
     if existing >= TARGET_RECORDS:
         print(f"Database already contains {existing} records.")
         return
 
     remaining = TARGET_RECORDS - existing
     print(f"Existing records: {existing}")
-    print(f"Generating {remaining} more records...")
+    print(f"Generating up to {remaining} more records...")
 
-    next_number = existing + 1
+    next_number = (max_number or 0) + 1
 
     with engine.begin() as connection:
         while remaining > 0:
             batch_count = min(BATCH_SIZE, remaining)
 
-            records = generate_records(
-                next_number, batch_count
+            records = generate_records(next_number, batch_count)
+
+            statement = insert(FPO).values(records)
+            statement = statement.on_conflict_do_nothing(
+                index_elements=["registration_number"]
             )
 
-            connection.execute(FPO.__table__.insert(), records)
+            result = connection.execute(statement)
 
+            inserted = result.rowcount
+            remaining -= inserted
             next_number += batch_count
-            remaining -= batch_count
 
-            print(
-                f"Inserted {next_number - 1} records..."
-            )
+            print(f"Inserted {inserted} records in this batch.")
 
-    print("Data generation completed successfully!")
+            if inserted == 0:
+                print("No new records inserted. Stopping.")
+                break
+
+    print("Data generation completed!")
 
 
 if __name__ == "__main__":
     main()
+
